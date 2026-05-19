@@ -1,7 +1,7 @@
 ---
 id: 001
 title: Django + Docker Compose Skeleton
-status: idea          # idea | in-progress | complete | superseded
+status: in-progress   # idea | in-progress | complete | superseded
 priority: high   # high | medium | low
 supersedes: []       # list of IDEA ids this replaces, or []
 superseded_by: null
