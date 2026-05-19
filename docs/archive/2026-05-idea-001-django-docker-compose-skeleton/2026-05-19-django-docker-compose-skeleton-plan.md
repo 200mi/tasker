@@ -135,7 +135,7 @@ Today the repo has structure (empty `__init__.py` files in `apps/`, an empty `ta
 
 Ordered commits on `idea/001-django-docker-compose-skeleton`. Each commit is bisectable on its own. The branch is already created and currently at the IDEA-move commit (the one this plan-emit step will produce).
 
-### Commit 1 — `feat(stack): scaffold runnable Django + Channels + Postgres + Redis + nginx stack`
+### Commit 1 — `feat(stack): scaffold runnable Django + Channels + Postgres + Redis + nginx stack` ✅ c35f0bc
 
 Single atomic commit landing the runnable stack. Files (grouped for readability):
 
@@ -202,7 +202,7 @@ See docs/archive/2026-05-idea-001-django-docker-compose-skeleton/
 2026-05-19-django-docker-compose-skeleton-plan.md for the full plan.
 ```
 
-### Commit 2 — `feat(users): initial migration for custom User model`
+### Commit 2 — `feat(users): initial migration for custom User model` ✅ 1700922
 
 After commit 1 lands, run inside the `web` container:
 
@@ -253,8 +253,14 @@ curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
      -H "Sec-WebSocket-Version: 13" \
      -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
      http://localhost/ws/nonexistent/
-# expect: HTTP/1.1 404 (no consumer at that path), NOT 400 (would mean
-#         nginx stripped the upgrade headers before Daphne saw them).
+# expect: HTTP/1.1 500 with web-container log line
+#         "WSCONNECTING /ws/nonexistent/" followed by Channels'
+#         `ValueError: No route found for path 'ws/nonexistent/'.`
+#         (empty websocket_urlpatterns → no route → Channels raises).
+#         The WSCONNECTING log is the positive signal — Daphne saw
+#         the upgrade. Anything other than HTTP 500 + a WSCONNECTING
+#         log line means nginx stripped headers (would be 200/400/404
+#         from the HTTP path) and the nginx config is broken.
 ```
 
 If every line above passes, the IDEA is complete; proceed to `/wrap`.
