@@ -22,7 +22,7 @@ Today the repo has structure (empty `__init__.py` files in `apps/`, an empty `ta
 ## Requirements Trace
 
 - **R1.** `docker compose up -d` (via `make up`) brings up 4 healthy containers — `web` (Daphne), `db` (Postgres 16), `redis` (Redis 7), `nginx` (alpine) — with proper `depends_on` health gating. *(IDEA Proposal §1)*
-- **R2.** A request to `http://localhost:${NGINX_HOST_PORT}/` returns 200 from a Django view served via nginx → Daphne. *(IDEA Proposal smoke test)*
+- **R2.** A request to `http://localhost/` (nginx on host port 80 by default; configurable via `NGINX_HOST_PORT`) returns 200 from a Django view served via nginx → Daphne. *(IDEA Proposal smoke test)*
 - **R3.** Daphne is the single ASGI server (HTTP + WebSocket); no Gunicorn/WSGI path. *(CLAUDE.md Stack §3)*
 - **R4.** nginx `proxy_pass` config carries WebSocket upgrade headers so future Channels consumers work without nginx changes. *(IDEA, CLAUDE.md "nginx with `proxy_pass` in front")*
 - **R5.** Django settings split into `tasker/settings/{base,dev,prod}.py`; env-driven via `.env` (and `.env.template` for the contract). *(IDEA Proposal §6)*
@@ -114,8 +114,8 @@ Today the repo has structure (empty `__init__.py` files in `apps/`, an empty `ta
 ## Open Questions
 
 - **Q1. nginx host port.**
-  - **Default:** `8000` (matches CLAUDE.md README quick-start). Exposed via `NGINX_HOST_PORT` env var so it's overridable without touching `compose.yml`.
-  - **Trade-off:** `8000` is also Django's runserver default — fine here since we don't use runserver, but worth flagging if a parallel Django project ever runs on the host.
+  - **Resolved (2026-05-19):** `80` on the host. `.env.template` ships `NGINX_HOST_PORT=80`; `compose.yml` maps `${NGINX_HOST_PORT:-80}:80`. Quick-start URL is `http://localhost/` (no port suffix).
+  - **Trade-off:** Port 80 is privileged on Linux but Docker Desktop binds it fine on both macOS and Linux. Collision risk if another local service holds 80 — override via `.env` (e.g. `NGINX_HOST_PORT=8080`).
 
 - **Q2. Postgres + Redis host port mapping.**
   - **Default:** Do not publish to host. Containers reach each other on the compose network; host-side `psql` / `redis-cli` go via `make psql` / `make redis-cli` (which `docker compose exec` into the service).
@@ -142,7 +142,7 @@ Single atomic commit landing the runnable stack. Files (grouped for readability)
 **Container + orchestration**
 
 1. `Dockerfile` — `python:3.12-slim` base; system deps (`build-essential`, `libpq-dev`, `curl`); `pip install -r requirements/dev.txt`; CMD invokes `daphne -b 0.0.0.0 -p 8000 tasker.asgi:application`.
-2. `compose.yml` — services `db` (postgres:16-alpine, named volume `postgres_data`, healthcheck `pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB` with `interval: 5s`, `timeout: 3s`, `retries: 10`, `start_period: 10s`), `redis` (redis:7-alpine, named volume `redis_data`, healthcheck `redis-cli ping` with the same timing block), `web` (built from Dockerfile, env_file `.env`, source mounted, `depends_on` both healthy), `nginx` (nginx:alpine, host port `${NGINX_HOST_PORT:-8000}:80`, mounts `docker/nginx/default.conf` read-only, `depends_on: web`). Explicit healthcheck timings keep cold-start `make up` to ~10–15s instead of the default ~90s on slow machines.
+2. `compose.yml` — services `db` (postgres:16-alpine, named volume `postgres_data`, healthcheck `pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB` with `interval: 5s`, `timeout: 3s`, `retries: 10`, `start_period: 10s`), `redis` (redis:7-alpine, named volume `redis_data`, healthcheck `redis-cli ping` with the same timing block), `web` (built from Dockerfile, env_file `.env`, source mounted, `depends_on` both healthy), `nginx` (nginx:alpine, host port `${NGINX_HOST_PORT:-80}:80`, mounts `docker/nginx/default.conf` read-only, `depends_on: web`). Explicit healthcheck timings keep cold-start `make up` to ~10–15s instead of the default ~90s on slow machines.
 3. `.dockerignore` — `.git/`, `__pycache__/`, `*.pyc`, `.pytest_cache/`, `.idea/`, `.vscode/`, `.DS_Store`, `docs/archive/`, `node_modules/`.
 4. `docker/nginx/default.conf` — single upstream `daphne` → `web:8000`; one `location /` block with `proxy_pass`, `proxy_http_version 1.1`, Host / X-Real-IP / X-Forwarded-For / X-Forwarded-Proto headers, Upgrade / Connection headers for WebSocket support, `proxy_read_timeout 86400`.
 
@@ -184,7 +184,7 @@ Single atomic commit landing the runnable stack. Files (grouped for readability)
 29. `docs/ideas/README.md` — minimal index with "🚧 In Progress" + "💡 Backlog" + "✅ Complete" sections; lists IDEA-001 under In Progress with link to `../archive/2026-05-idea-001-django-docker-compose-skeleton/IDEA-001.md`.
 30. `docs/devlog.md` — empty heading "# Devlog".
 31. `VERSION` — `0.0.1`.
-32. `README.md` — developer quick-start (clone → `cp .env.template .env` → `make up` → `make makemigrations users` → `make migrate` → curl localhost:8000).
+32. `README.md` — developer quick-start (clone → `cp .env.template .env` → `make up` → `make makemigrations users` → `make migrate` → curl localhost).
 
 **Commit message**
 
@@ -231,13 +231,13 @@ make ps                     # expect 4 services: db, redis, web, nginx — all h
 make migrate                # expect: applies auth, contenttypes, sessions, admin, users (0001_initial)
 
 # Smoke-test the HTTP path: nginx → daphne → Django
-curl -i http://localhost:8000/
+curl -i http://localhost/
 # expect: HTTP/1.1 200 OK
 #         Content-Type: text/plain
 #         body: "tasker bootstrap OK\n"
 
 # Admin page reachable
-curl -i http://localhost:8000/admin/login/
+curl -i http://localhost/admin/login/
 # expect: HTTP/1.1 200 OK, HTML login page
 
 # Tests run clean
@@ -252,7 +252,7 @@ make self-sweep PATHS="apps tasker"
 curl -i -N -H "Connection: Upgrade" -H "Upgrade: websocket" \
      -H "Sec-WebSocket-Version: 13" \
      -H "Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==" \
-     http://localhost:8000/ws/nonexistent/
+     http://localhost/ws/nonexistent/
 # expect: HTTP/1.1 404 (no consumer at that path), NOT 400 (would mean
 #         nginx stripped the upgrade headers before Daphne saw them).
 ```
