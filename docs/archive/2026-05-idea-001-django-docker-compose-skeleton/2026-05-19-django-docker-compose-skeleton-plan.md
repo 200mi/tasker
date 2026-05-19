@@ -3,7 +3,7 @@ stage: plan
 slug: django-docker-compose-skeleton
 created: 2026-05-19
 source: ./IDEA-001.md
-status: ready
+status: shipped
 project: tasker
 ---
 
