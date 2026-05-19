@@ -10,15 +10,7 @@ The primary purpose of this repo is to serve as a **testbed for the mind-vault w
 
 ## Status
 
-Pre-scaffolding. No code yet. The first commits will lay down:
-
-- Django 5.2.9 project skeleton (LTS track)
-- Docker Compose stack: Django + Postgres + Redis (Celery later if/when needed)
-- Daphne as the single ASGI server (HTTP + WebSocket), not Gunicorn+Daphne split
-- nginx with `proxy_pass` in front, dev mirrors production
-- Makefile with the usual shortcuts (`up`, `down`, `shell`, `test`, `migrate`, `makemigrations`)
-- `docs/ideas/`, `docs/archive/` for mind-vault artefacts
-- `.env.template` (never a real `.env` in git)
+Bootstrapped via IDEA-001 (2026-05-19). The minimum runnable surface is live: Django 5.2.9 behind Daphne, Postgres 16, Redis 7, nginx alpine. No domain models yet — `apps.projects` and `apps.tasks` are registered-but-empty AppConfigs waiting for IDEA-002+.
 
 ## Stack (intended)
 
@@ -40,25 +32,32 @@ Pre-scaffolding. No code yet. The first commits will lay down:
 
 ## Commands
 
-To be filled in as the Makefile lands. The expected shape:
+All make targets execute inside the `web` container — never run `python` / `pip` / `pytest` directly on the host.
 
 ```
-make up         # docker compose up -d
-make down       # docker compose down
-make shell      # docker compose exec web bash
-make test       # docker compose exec -T web pytest
-make migrate    # docker compose exec web python manage.py migrate
+make up / make down         # bring stack up / down
+make ps / make logs         # status + tail
+make shell                  # bash inside web
+make migrate                # apply migrations
+make makemigrations ARGS=<app>
+make createsuperuser
+make test ARGS="-x apps/common"     # pytest; ARGS is forwarded
+make self-sweep PATHS="apps tasker" # pyflakes per RULE_self-sweep-before-push
+make psql / make redis-cli  # open clients against the stack's data services
 ```
 
-Run a single test (planned): `docker compose exec -T web pytest path/to/test_file.py::TestClass::test_name`.
+Run a single test (per `surgical-tdd`): `make test ARGS="apps/common/tests/test_smoke.py::test_addition"`.
 
-## What lives where (planned)
+## What lives where
 
-- `compose.yml` / `Dockerfile` — container definitions
+- `compose.yml`, `Dockerfile`, `docker/nginx/default.conf` — container definitions
 - `Makefile` — developer shortcuts
-- `tasker/` — Django project package (settings, urls, asgi)
-- `apps/` — domain apps (projects, tasks, users)
+- `requirements/{base,dev}.txt` — pinned deps; dev pulls base via `-r`
+- `tasker/` — Django project package (`settings/{base,dev,prod}.py`, `urls`, `asgi`, `routing`, `views`)
+- `apps/` — domain apps registered as `apps.<name>`; `apps.common` (BaseModel), `apps.users` (custom User UUID pk), `apps.projects` + `apps.tasks` (stubs for future IDEAs)
 - `docs/ideas/`, `docs/archive/` — mind-vault artefacts
 - `.env.template` — env var contract; real `.env` is gitignored and off-limits to Claude
 
-This file is a seed. Update it as real structure lands — keep it focused on non-obvious architecture, not file inventories.
+Settings split is non-obvious: `dev.py` / `prod.py` use an explicit `from . import base` + attribute-copy loop instead of `from .base import *` — pyflakes-clean equivalent of the canonical Django wildcard, so `make self-sweep` stays noise-free.
+
+The IDEA-001 archive ([`docs/archive/2026-05-idea-001-django-docker-compose-skeleton/`](docs/archive/2026-05-idea-001-django-docker-compose-skeleton/)) is the canonical reference for the bootstrap's design decisions.
